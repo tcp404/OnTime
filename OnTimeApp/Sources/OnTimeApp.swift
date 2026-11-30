@@ -9,6 +9,7 @@ import Cocoa
 import SwiftUI
 import UserNotifications
 import CoreServices
+import ServiceManagement
 
 #if !COUNTDOWN_TESTING
 @main
@@ -104,12 +105,108 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
+/// Abstract only the system login-item operations so tests never change the user's real login items.
+protocol LoginItemManaging {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+    func openSettings()
+}
+
+private struct SystemLoginItemService: LoginItemManaging {
+    var status: SMAppService.Status { SMAppService.mainApp.status }
+    func register() throws { try SMAppService.mainApp.register() }
+    func unregister() throws { try SMAppService.mainApp.unregister() }
+    func openSettings() { SMAppService.openSystemSettingsLoginItems() }
+}
+
+/// The OS is the source of truth. Never auto-register on launch or restore a stale UserDefaults flag.
+final class LoginItemController: ObservableObject {
+    @Published private(set) var status: SMAppService.Status
+    @Published private(set) var errorMessage: String?
+    let isInstalledApp: Bool
+    private let service: LoginItemManaging
+
+    convenience init() {
+        self.init(service: SystemLoginItemService(),
+                  isInstalledApp: Self.isInstalledBundle(Bundle.main.bundleURL))
+    }
+
+    init(service: LoginItemManaging, isInstalledApp: Bool) {
+        self.service = service
+        self.isInstalledApp = isInstalledApp
+        status = service.status
+    }
+
+    static func isInstalledBundle(_ url: URL) -> Bool {
+        // Do not register the disposable build/ copy. The installed bundle survives just clean/rebuild.
+        let bundle = url.resolvingSymlinksInPath().standardizedFileURL
+        let parent = bundle.deletingLastPathComponent()
+        let directories = [URL(fileURLWithPath: "/Applications", isDirectory: true),
+                           URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Applications", isDirectory: true)]
+        return bundle.pathExtension == "app" && directories.contains {
+            $0.resolvingSymlinksInPath().standardizedFileURL.path == parent.path
+        }
+    }
+
+    /// Pending approval is a registered request, not a successfully enabled login item.
+    var isRegistered: Bool { status == .enabled || status == .requiresApproval }
+    var canToggle: Bool { isInstalledApp || isRegistered }
+
+    var statusDescription: String {
+        switch status {
+        case .enabled: return "已开启，下次登录时自动启动"
+        case .requiresApproval: return "已添加，需在系统设置中允许"
+        case .notRegistered: return "未开启"
+        case .notFound: return "系统暂未找到登录项，可重试开启"
+        @unknown default: return "请在系统设置中检查登录项"
+        }
+    }
+
+    func refreshStatus() {
+        let updated = service.status
+        if updated != status { errorMessage = nil }
+        status = updated
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        refreshStatus()
+        errorMessage = nil
+        if enabled {
+            guard !isRegistered else { return }
+            guard isInstalledApp else {
+                errorMessage = "请先将 OnTime 安装到应用程序目录，再从安装版开启登录启动。"
+                return
+            }
+        } else if !isRegistered {
+            return
+        }
+        do {
+            if enabled { try service.register() } else { try service.unregister() }
+            status = service.status
+            // Read back the real result instead of optimistically presenting success.
+            if enabled && !isRegistered {
+                errorMessage = "登录项尚未生效，请检查系统设置或重试。"
+            } else if !enabled && isRegistered {
+                errorMessage = "登录项尚未关闭，请检查系统设置或重试。"
+            }
+        } catch {
+            status = service.status
+            errorMessage = "无法\(enabled ? "开启" : "关闭")登录启动：\(error.localizedDescription)"
+        }
+    }
+
+    func openSystemSettings() { service.openSettings() }
+}
+
 /// Owns only the independent settings window, never the countdown lifecycle.
 final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     let navigation = SettingsNavigation()
+    let loginItem: LoginItemController
     private let tabsIdentifier = NSToolbarItem.Identifier("countdown-settings-tabs")
 
-    init(core: OnTimeCore, frameAutosaveName: String = "CountdownModernSettings") {
+    init(core: OnTimeCore, loginItem: LoginItemController = LoginItemController(), frameAutosaveName: String = "CountdownModernSettings") {
+        self.loginItem = loginItem
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: CountdownDesign.windowWidth, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -124,7 +221,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         window.backgroundColor = CountdownDesign.pageColor
         window.contentMinSize = NSSize(width: CountdownDesign.windowMinWidth, height: 460)
         window.isReleasedWhenClosed = false
-        window.contentViewController = NSHostingController(rootView: DetailedSettingsView(core: core, navigation: navigation, showsHeader: false))
+        window.contentViewController = NSHostingController(rootView: DetailedSettingsView(core: core, navigation: navigation, loginItem: loginItem, showsHeader: false))
         super.init(window: window)
 
         let toolbar = NSToolbar(identifier: "CountdownSettingsHeader")
@@ -166,6 +263,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     }
 
     func openSettings(page: SettingsPage = .countdown) {
+        loginItem.refreshStatus()
         navigation.page = page
         NSApp.activate(ignoringOtherApps: true)
         if window?.isMiniaturized == true {

@@ -130,6 +130,38 @@ enum NotificationFrequency: String, CaseIterable, Codable {
     }
 }
 
+/// Wall-clock time, not a 24-hour duration. Keep the intended time across daylight-saving changes.
+struct DailyCountdownSchedule: Codable, Equatable {
+    let hour: Int
+    let minute: Int
+    let second: Int
+
+    init(date: Date, calendar: Calendar) {
+        hour = calendar.component(.hour, from: date)
+        minute = calendar.component(.minute, from: date)
+        second = calendar.component(.second, from: date)
+    }
+
+    init(hour: Int, minute: Int, second: Int = 0) {
+        self.hour = hour; self.minute = minute; self.second = second
+    }
+
+    var isValid: Bool { (0..<24).contains(hour) && (0..<60).contains(minute) && (0..<60).contains(second) }
+    var timeDescription: String { String(format: "%02d:%02d", hour, minute) }
+
+    func nextDate(after date: Date, calendar: Calendar, completedDate: Date? = nil) -> Date? {
+        guard isValid else { return nil }
+        var reference = date
+        if let completedDate,
+           let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: completedDate)) {
+            // Only once per local day, even when a fall-back clock repeats the same hour twice.
+            reference = max(reference, nextDay.addingTimeInterval(-1))
+        }
+        return calendar.nextDate(after: reference, matching: DateComponents(hour: hour, minute: minute, second: second),
+                                 matchingPolicy: .nextTimePreservingSmallerComponents, repeatedTimePolicy: .first)
+    }
+}
+
 /// Versioned local record for the one current reminder task (or its idle draft).
 /// A running task restores from the absolute deadline; idle snapshots do not advance while closed.
 struct SavedCountdownTask: Codable {
@@ -140,6 +172,8 @@ struct SavedCountdownTask: Codable {
     let frozenRemaining: TimeInterval
     let savedAt: Date
     var completionNotificationPending: Bool? = nil
+    var dailySchedule: DailyCountdownSchedule? = nil
+    var lastCompletedDailyDate: Date? = nil
 }
 
 final class OnTimeCore: ObservableObject {
@@ -149,6 +183,8 @@ final class OnTimeCore: ObservableObject {
     @Published private(set) var state: CountdownState = .idle
     @Published private(set) var targetDate: Date = Date().addingTimeInterval(3600) // default: 1 hour from now
     @Published private(set) var taskID: UUID?
+    @Published private(set) var dailySchedule: DailyCountdownSchedule?
+    var repeatsDaily: Bool { dailySchedule != nil }
     @Published private(set) var persistenceError: String?
     @Published var frequency: NotificationFrequency = .smart
     @Published private(set) var timeRemaining: TimeRemaining = TimeRemaining.from(3600)
@@ -163,23 +199,32 @@ final class OnTimeCore: ObservableObject {
     #if COUNTDOWN_TESTING
     // Lets regression checks observe requests without delivering any real system notifications.
     var testingNotificationRequest: ((UNNotificationRequest) -> Void)?
+    func testingTick() { updateTimeRemaining() }
+    func testingSetAuthorization(_ status: UNAuthorizationStatus) {
+        notificationAuthorization = status
+        deliverPendingCompletionNotification()
+    }
     #endif
 
     private var tickTimer: Cancellable?
     private var lastNotificationBucket: Int?
     private var completionNotificationPending = false
+    private var lastCompletedDailyDate: Date?
     private var hasTaskCheckpoint = false
     private var preferenceSubscriptions = Set<AnyCancellable>()
     private let notificationCenter: UNUserNotificationCenter?
     private let defaults: UserDefaults
     private let now: () -> Date
+    private let currentCalendar: () -> Calendar
     static let taskStorageKey = "countdown.currentTask.v1"
 
     // Tests can supply isolated preferences, a clock and nil notifications without touching a live countdown.
-    init(defaults: UserDefaults = .standard, notificationCenter: UNUserNotificationCenter? = .current(), now: @escaping () -> Date = Date.init) {
+    init(defaults: UserDefaults = .standard, notificationCenter: UNUserNotificationCenter? = .current(),
+         now: @escaping () -> Date = Date.init, calendar: @escaping () -> Calendar = { Calendar.autoupdatingCurrent }) {
         self.notificationCenter = notificationCenter
         self.defaults = defaults
         self.now = now
+        self.currentCalendar = calendar
         targetDate = now().addingTimeInterval(3600)
         defaults.register(defaults: [
             "reminders.frequency": NotificationFrequency.smart.rawValue,
@@ -220,7 +265,13 @@ final class OnTimeCore: ObservableObject {
     // MARK: - Public API
 
     func start() {
-        guard targetDate > now(), state != .running else { return }
+        guard state != .running else { return }
+        if let schedule = dailySchedule {
+            guard let next = schedule.nextDate(after: now(), calendar: currentCalendar(),
+                                              completedDate: lastCompletedDailyDate) else { return }
+            targetDate = next
+        }
+        guard targetDate > now() else { return }
         taskID = UUID()
         completionNotificationPending = false
         scheduleNextNotification()
@@ -256,7 +307,16 @@ final class OnTimeCore: ObservableObject {
     func setTarget(date: Date) {
         guard date.timeIntervalSinceReferenceDate.isFinite,
               abs(date.timeIntervalSince(now())) < Double(Int.max / 2) else { return }
-        targetDate = date
+        if repeatsDaily {
+            let schedule = DailyCountdownSchedule(date: date, calendar: currentCalendar())
+            guard let next = schedule.nextDate(after: now(), calendar: currentCalendar()) else { return }
+            dailySchedule = schedule
+            targetDate = next
+            completionNotificationPending = false
+            lastCompletedDailyDate = nil
+        } else {
+            targetDate = date
+        }
         if state == .running {
             cancelAllPendingNotifications()
             scheduleNextNotification()
@@ -269,13 +329,58 @@ final class OnTimeCore: ObservableObject {
         persistTask()
     }
 
+    func setRepeatsDaily(_ enabled: Bool) {
+        guard enabled != repeatsDaily else { return }
+        if enabled {
+            let schedule = DailyCountdownSchedule(date: targetDate, calendar: currentCalendar())
+            guard let next = schedule.nextDate(after: now(), calendar: currentCalendar()) else { return }
+            dailySchedule = schedule
+            targetDate = next
+            completionNotificationPending = false
+            lastCompletedDailyDate = nil
+            if state == .finished { state = .idle; taskID = nil }
+            timeRemaining = TimeRemaining.from(next.timeIntervalSince(now()))
+            if state == .running { seedNotificationBucket() }
+        } else {
+            // Turn off future repetition, not the currently running occurrence.
+            dailySchedule = nil
+            lastCompletedDailyDate = nil
+        }
+        persistTask()
+    }
+
+    func setDailyTime(hour: Int, minute: Int) {
+        guard repeatsDaily else { return }
+        let schedule = DailyCountdownSchedule(hour: hour, minute: minute)
+        guard schedule != dailySchedule else { return }
+        guard let next = schedule.nextDate(after: now(), calendar: currentCalendar()) else { return }
+        dailySchedule = schedule
+        targetDate = next
+        lastCompletedDailyDate = nil
+        completionNotificationPending = false
+        if state == .finished { state = .idle; taskID = nil }
+        timeRemaining = TimeRemaining.from(next.timeIntervalSince(now()))
+        if state == .running { seedNotificationBucket() }
+        persistTask()
+    }
+
+    private func seedNotificationBucket() {
+        if let interval = frequency.interval(for: timeRemaining.totalSeconds) {
+            lastNotificationBucket = Int(timeRemaining.totalSeconds / interval)
+        } else {
+            lastNotificationBucket = nil
+        }
+    }
+
     // MARK: - Local task persistence
 
     private func persistTask() {
         hasTaskCheckpoint = true
         let saved = SavedCountdownTask(version: 1, id: taskID, targetDate: targetDate, state: state,
                                        frozenRemaining: timeRemaining.totalSeconds, savedAt: now(),
-                                       completionNotificationPending: completionNotificationPending)
+                                       completionNotificationPending: completionNotificationPending,
+                                       dailySchedule: dailySchedule,
+                                       lastCompletedDailyDate: lastCompletedDailyDate)
         do {
             let data = try JSONEncoder().encode(saved)
             defaults.set(data, forKey: Self.taskStorageKey)
@@ -291,6 +396,8 @@ final class OnTimeCore: ObservableObject {
         do {
             let saved = try JSONDecoder().decode(SavedCountdownTask.self, from: data)
             guard saved.version == 1,
+                  saved.dailySchedule?.isValid ?? true,
+                  saved.lastCompletedDailyDate?.timeIntervalSinceReferenceDate.isFinite ?? true,
                   saved.state != .running || saved.id != nil,
                   saved.targetDate.timeIntervalSinceReferenceDate.isFinite,
                   saved.savedAt.timeIntervalSinceReferenceDate.isFinite,
@@ -303,19 +410,26 @@ final class OnTimeCore: ObservableObject {
             hasTaskCheckpoint = true
             targetDate = saved.targetDate
             taskID = saved.id
+            dailySchedule = saved.dailySchedule
+            lastCompletedDailyDate = saved.lastCompletedDailyDate
             state = saved.state
             completionNotificationPending = saved.completionNotificationPending ?? false
             switch saved.state {
             case .running:
+                if let schedule = dailySchedule, targetDate <= now(),
+                   let next = schedule.nextDate(after: now(), calendar: currentCalendar(), completedDate: targetDate) {
+                    lastCompletedDailyDate = targetDate
+                    // Skip missed daily occurrences without replaying days of notifications.
+                    completionNotificationPending = false
+                    targetDate = next
+                }
+                // A still-future occurrence keeps its committed absolute date, including DST gap adjustments.
                 let remaining = targetDate.timeIntervalSince(now())
                 timeRemaining = TimeRemaining.from(remaining)
                 if remaining > 0 {
                     // No startup progress notification or replay of reminders missed while closed.
-                    if let interval = frequency.interval(for: remaining) {
-                        lastNotificationBucket = Int(remaining / interval)
-                    } else {
-                        lastNotificationBucket = nil
-                    }
+                    seedNotificationBucket()
+                    if targetDate != saved.targetDate { persistTask() }
                     startTicking()
                 } else {
                     state = .finished
@@ -350,10 +464,20 @@ final class OnTimeCore: ObservableObject {
         timeRemaining = TimeRemaining.from(interval)
 
         if interval <= 0 && state == .running {
-            state = .finished
-            queueFinalNotification()
-            tickTimer?.cancel()
-            tickTimer = nil
+            if let schedule = dailySchedule,
+               let next = schedule.nextDate(after: now(), calendar: currentCalendar(), completedDate: targetDate) {
+                // Commit tomorrow's running occurrence before notifying, so a crash cannot require Start again.
+                lastCompletedDailyDate = targetDate
+                targetDate = next
+                timeRemaining = TimeRemaining.from(next.timeIntervalSince(now()))
+                seedNotificationBucket()
+                queueFinalNotification()
+            } else {
+                state = .finished
+                queueFinalNotification()
+                tickTimer?.cancel()
+                tickTimer = nil
+            }
         } else if state == .running {
             checkNotificationDue()
         }
@@ -454,13 +578,18 @@ final class OnTimeCore: ObservableObject {
     }
 
     private func queueFinalNotification() {
-        completionNotificationPending = completionNotificationEnabled && notificationCenter != nil
+        var canDeliver = notificationCenter != nil
+        #if COUNTDOWN_TESTING
+        canDeliver = canDeliver || testingNotificationRequest != nil
+        #endif
+        completionNotificationPending = completionNotificationEnabled && canDeliver
         persistTask()
         deliverPendingCompletionNotification()
     }
 
     private func deliverPendingCompletionNotification() {
-        guard state == .finished, completionNotificationPending else { return }
+        // A daily occurrence may have already advanced to its next running deadline.
+        guard completionNotificationPending else { return }
         guard completionNotificationEnabled else {
             completionNotificationPending = false
             persistTask()
@@ -478,7 +607,7 @@ final class OnTimeCore: ObservableObject {
         guard completionNotificationEnabled else { return }
         let content = UNMutableNotificationContent()
         content.title = "时间到！"
-        content.body = "倒计时已结束"
+        content.body = repeatsDaily ? "每日倒计时已到点，已自动继续下一次。" : "倒计时已结束"
         content.sound = notificationSoundEnabled ? .default : nil
 
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.1, repeats: false)

@@ -28,9 +28,21 @@ enum CountdownDesign {
 }
 
 enum SettingsPage: String, CaseIterable {
-    case countdown, reminders
-    var title: String { self == .countdown ? "倒计时" : "提醒" }
-    var symbol: String { self == .countdown ? "timer" : "bell" }
+    case countdown, reminders, general
+    var title: String {
+        switch self {
+        case .countdown: return "倒计时"
+        case .reminders: return "提醒"
+        case .general: return "通用"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .countdown: return "timer"
+        case .reminders: return "bell"
+        case .general: return "gearshape"
+        }
+    }
 }
 
 /// Navigation only. Does not own countdown state.
@@ -142,7 +154,17 @@ struct CountdownActionButton: View {
         }
         .buttonStyle(CountdownPrimaryStyle(stopping: core.state == .running))
         .accessibilityIdentifier("countdown-toggle")
-        .disabled(core.state != .running && core.targetDate <= now)
+        .disabled(core.state != .running && !core.repeatsDaily && core.targetDate <= now)
+    }
+}
+
+struct DailyRepeatToggle: View {
+    @ObservedObject var core: OnTimeCore
+    var body: some View {
+        Toggle("每天重复", isOn: Binding(get: { core.repeatsDaily }, set: { core.setRepeatsDaily($0) }))
+            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            .accessibilityIdentifier("daily-repeat-toggle")
+            .help("开启后按每天固定时间自动续跑；停止倒计时会停止后续重复，关闭重复只影响下一天")
     }
 }
 
@@ -163,8 +185,19 @@ struct SettingsView: View {
                 Text(core.state == .running ? "距离截止时间" : "选定截止时间，随时开始。")
                     .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 6)
                 Divider().padding(.top, 20).padding(.bottom, 15)
-                Text("截止时间").font(.system(size: 11)).foregroundStyle(.secondary).padding(.bottom, 8)
-                DeadlinePicker(selection: deadline, compact: true)
+                Text(core.repeatsDaily ? "每天截止时间" : "截止时间")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.bottom, 8)
+                DeadlinePicker(selection: deadline, compact: true, repeatsDaily: core.repeatsDaily,
+                               dailySchedule: core.dailySchedule, onDailyTimeChange: { core.setDailyTime(hour: $0, minute: $1) })
+                HStack {
+                    Text("每天重复").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Spacer()
+                    DailyRepeatToggle(core: core)
+                }.padding(.top, 12)
+                if let schedule = core.dailySchedule {
+                    Text("每天 \(schedule.timeDescription)，开始一次后自动续跑")
+                        .font(.system(size: 10)).foregroundStyle(.secondary).padding(.top, 6)
+                }
                 HStack {
                     Text(core.progressNotificationsEnabled ? core.frequency.summary : "定期提醒已关闭")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
@@ -173,7 +206,7 @@ struct SettingsView: View {
                         .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
                         .accessibilityIdentifier("quick-reminders")
                 }.padding(.top, 12)
-                if core.targetDate <= context.date && core.state != .finished {
+                if !core.repeatsDaily && core.targetDate <= context.date && core.state != .finished {
                     Text("截止时间已过去，请重新选择。")
                         .font(.system(size: 11)).foregroundStyle(.orange).padding(.top, 8)
                 }
@@ -234,6 +267,7 @@ struct SettingsTabs: View {
 struct DetailedSettingsView: View {
     @ObservedObject var core: OnTimeCore
     @ObservedObject var navigation: SettingsNavigation
+    @ObservedObject var loginItem: LoginItemController
     var showsHeader = true
 
     var body: some View {
@@ -247,10 +281,10 @@ struct DetailedSettingsView: View {
             }
             ScrollView {
                 Group {
-                    if navigation.page == .countdown {
-                        CountdownSettingsPane(core: core)
-                    } else {
-                        ReminderSettingsPane(core: core)
+                    switch navigation.page {
+                    case .countdown: CountdownSettingsPane(core: core)
+                    case .reminders: ReminderSettingsPane(core: core)
+                    case .general: GeneralSettingsPane(loginItem: loginItem)
                     }
                 }
                 .padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 24)
@@ -336,17 +370,26 @@ private struct CountdownSettingsPane: View {
             VStack(alignment: .leading, spacing: 0) {
                 CountdownHero(core: core)
                 SettingsCard {
-                    SettingRow(title: "截止时间", subtitle: "选择具体日期和时间") {
-                        DeadlinePicker(selection: Binding(get: { core.targetDate }, set: { core.setTarget(date: $0) }))
+                    SettingRow(title: core.repeatsDaily ? "每天截止时间" : "截止时间",
+                               subtitle: core.repeatsDaily ? "按本地时间每天重复，日期自动安排" : "选择具体日期和时间") {
+                        DeadlinePicker(selection: Binding(get: { core.targetDate }, set: { core.setTarget(date: $0) }),
+                                       repeatsDaily: core.repeatsDaily, dailySchedule: core.dailySchedule,
+                                       onDailyTimeChange: { core.setDailyTime(hour: $0, minute: $1) })
+                    }
+                    Divider()
+                    SettingRow(title: "每天重复", subtitle: core.dailySchedule.map {
+                        "每天 \($0.timeDescription)，到点后自动继续下一天"
+                    } ?? "开始一次后自动续跑，不用每天重新点击") {
+                        DailyRepeatToggle(core: core)
                     }
                     Divider()
                     SettingRow(title: "剩余时间提醒", subtitle: core.progressNotificationsEnabled ? core.frequency.summary : "定期提醒已关闭") {
                         Toggle("剩余时间提醒", isOn: $core.progressNotificationsEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                 }
-                Text("截止于 \(DeadlineDateEditing.fullDescription(core.targetDate))")
+                Text("\(core.repeatsDaily ? "下次截止于" : "截止于") \(DeadlineDateEditing.fullDescription(core.targetDate))")
                     .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 10).padding(.leading, 4)
-                if core.targetDate <= context.date && core.state != .finished {
+                if !core.repeatsDaily && core.targetDate <= context.date && core.state != .finished {
                     Text("目标时间已过去，选择未来时间后再开始。")
                         .font(.system(size: 11)).foregroundStyle(.orange).padding(.top, 8)
                 }
@@ -436,6 +479,64 @@ private struct ReminderSettingsPane: View {
         .onAppear { core.refreshNotificationAuthorization() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             core.refreshNotificationAuthorization()
+        }
+    }
+}
+
+private struct GeneralSettingsPane: View {
+    @ObservedObject var loginItem: LoginItemController
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("启动与运行").font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary).padding(.bottom, 14)
+            SettingsCard {
+                SettingRow(title: "登录时启动 OnTime", subtitle: "登录 Mac 后自动显示在菜单栏") {
+                    Toggle("登录时启动 OnTime", isOn: Binding(
+                        get: { loginItem.isRegistered }, set: { loginItem.setEnabled($0) }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        .disabled(!loginItem.canToggle)
+                        .accessibilityIdentifier("launch-at-login-toggle")
+                        .help("由 macOS 登录项管理，不会启动新的倒计时或取消当前任务")
+                }
+            }
+            HStack(spacing: 8) {
+                Image(systemName: loginItem.status == .requiresApproval ? "exclamationmark.circle" : "info.circle")
+                    .accessibilityHidden(true)
+                Text(loginItem.statusDescription)
+                    .accessibilityIdentifier("launch-at-login-status")
+                Spacer(minLength: 8)
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(loginItem.status == .requiresApproval ? Color.orange : Color.secondary)
+            .padding(.top, 12).padding(.leading, 4)
+            if !loginItem.isInstalledApp {
+                Text("请先运行 just release 安装到 /Applications，再从安装版设置登录启动，避免登录时启动临时构建副本。")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                    .accessibilityIdentifier("launch-at-login-install-note")
+            }
+            if let error = loginItem.errorMessage {
+                Text(error).font(.system(size: 11)).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                    .accessibilityIdentifier("launch-at-login-error")
+            }
+            Button(loginItem.status == .requiresApproval ? "前往系统设置允许…" : "管理系统登录项…") {
+                loginItem.openSystemSettings()
+            }
+            .buttonStyle(PillButtonStyle()).padding(.top, 20)
+            .accessibilityIdentifier("launch-at-login-system-settings")
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(.secondary)
+                Text("这是登录用户后启动，不是在登录前运行。启动后自动恢复已保存的运行中倒计时；关闭此开关只影响下次登录，不会停止当前任务。")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(CountdownDesign.field, in: RoundedRectangle(cornerRadius: 12)).padding(.top, 26)
+        }
+        .onAppear { loginItem.refreshStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginItem.refreshStatus()
         }
     }
 }
@@ -567,11 +668,18 @@ struct SmartFrequencyInfo: View {
 struct DeadlinePicker: View {
     @Binding var selection: Date
     var compact = false
+    var repeatsDaily = false
+    var dailySchedule: DailyCountdownSchedule? = nil
+    var onDailyTimeChange: ((Int, Int) -> Void)? = nil
     private var datePresented = State<Bool>(initialValue: false)
     private var timePresented = State<Bool>(initialValue: false)
 
     var body: some View {
         HStack(spacing: 8) {
+            if repeatsDaily {
+                Text("每天").font(.system(size: 12)).foregroundStyle(.secondary)
+                    .frame(maxWidth: compact ? .infinity : nil, alignment: .leading)
+            } else {
             Button {
                 timePresented.wrappedValue = false
                 datePresented.wrappedValue.toggle()
@@ -588,23 +696,26 @@ struct DeadlinePicker: View {
             .popover(isPresented: datePresented.projectedValue, arrowEdge: .bottom) {
                 FutureCalendarView(selection: $selection) { datePresented.wrappedValue = false }
             }
+            }
             Button {
                 datePresented.wrappedValue = false
                 timePresented.wrappedValue.toggle()
             } label: {
                 HStack(spacing: 6) {
                     if !compact { Image(systemName: "clock").font(.system(size: 13)).foregroundStyle(.secondary) }
-                    Text(DeadlineDateEditing.timeDescription(selection)).monospacedDigit()
+                    Text(dailySchedule?.timeDescription ?? DeadlineDateEditing.timeDescription(selection)).monospacedDigit()
                 }.frame(minWidth: compact ? 39 : nil)
             }
             .buttonStyle(PillButtonStyle(selected: timePresented.wrappedValue))
             .accessibilityLabel("选择截止时间，\(DeadlineDateEditing.timeDescription(selection))")
             .accessibilityIdentifier("deadline-time")
             .popover(isPresented: timePresented.projectedValue, arrowEdge: .bottom) {
-                DeadlineTimePopover(selection: $selection) { timePresented.wrappedValue = false }
+                DeadlineTimePopover(selection: $selection, onDismiss: { timePresented.wrappedValue = false },
+                                    dailySchedule: dailySchedule, onDailyTimeChange: onDailyTimeChange)
             }
         }
         .fixedSize(horizontal: !compact, vertical: true)
+        .onChange(of: repeatsDaily) { _ in datePresented.wrappedValue = false; timePresented.wrappedValue = false }
     }
 }
 
@@ -719,6 +830,8 @@ struct FutureCalendarView: View {
 struct DeadlineTimePopover: View {
     @Binding var selection: Date
     let onDismiss: () -> Void
+    var dailySchedule: DailyCountdownSchedule? = nil
+    var onDailyTimeChange: ((Int, Int) -> Void)? = nil
     private var hour = State<String>(initialValue: "")
     private var minute = State<String>(initialValue: "")
     private var error = State<String?>(initialValue: nil)
@@ -758,12 +871,13 @@ struct DeadlineTimePopover: View {
             HStack {
                 Spacer()
                 Button("完成", action: apply).font(.system(size: 12, weight: .medium)).foregroundStyle(CountdownDesign.accent).buttonStyle(.plain)
+                    .accessibilityIdentifier("deadline-time-done")
             }
         }
         .padding(20).frame(width: 252)
         .onAppear {
-            hour.wrappedValue = String(format: "%02d", DeadlineDateEditing.calendar.component(.hour, from: selection))
-            minute.wrappedValue = String(format: "%02d", DeadlineDateEditing.calendar.component(.minute, from: selection))
+            hour.wrappedValue = String(format: "%02d", dailySchedule?.hour ?? DeadlineDateEditing.calendar.component(.hour, from: selection))
+            minute.wrappedValue = String(format: "%02d", dailySchedule?.minute ?? DeadlineDateEditing.calendar.component(.minute, from: selection))
         }
         .onChange(of: focusedField) { _ in
             // Like the design draft, leaving a field commits valid input without closing the panel.
@@ -779,7 +893,9 @@ struct DeadlineTimePopover: View {
             .frame(width: 70, height: 58)
             .background(CountdownDesign.field, in: RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(CountdownDesign.line, lineWidth: 0.8))
-            .accessibilityLabel(label).onSubmit(apply)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(label == "小时" ? "deadline-time-hour" : "deadline-time-minute")
+            .onSubmit(apply)
     }
     private func apply() {
         if commit() { onDismiss() }
@@ -787,6 +903,13 @@ struct DeadlineTimePopover: View {
     @discardableResult private func commit() -> Bool {
         guard let h = Int(hour.wrappedValue), let m = Int(minute.wrappedValue), (0...23).contains(h), (0...59).contains(m) else {
             error.wrappedValue = "请输入 00–23 小时、00–59 分钟。"; return false
+        }
+        if dailySchedule != nil, let onDailyTimeChange {
+            onDailyTimeChange(h, m)
+            hour.wrappedValue = String(format: "%02d", h)
+            minute.wrappedValue = String(format: "%02d", m)
+            error.wrappedValue = nil
+            return true
         }
         let now = Date()
         guard let value = DeadlineDateEditing.settingTime(hour: h, minute: m, on: selection, after: now) else {

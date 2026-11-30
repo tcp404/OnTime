@@ -36,7 +36,8 @@ build:
         {{SWIFT_FILES}} \
         -framework Cocoa \
         -framework SwiftUI \
-        -framework UserNotifications
+        -framework UserNotifications \
+        -framework ServiceManagement
     @echo "==> Packaging .app bundle..."
     @mkdir -p {{APP_BUNDLE}}/Contents/MacOS
     @mkdir -p {{APP_BUNDLE}}/Contents/Resources
