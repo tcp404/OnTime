@@ -11,6 +11,12 @@ BIN="$(swift build --disable-sandbox --package-path "$ROOT" -c release --show-bi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ROOT/.build/AppIcon.iconset"
 cp "$BIN/OnTime" "$APP/Contents/MacOS/OnTime"
 cp "$ROOT/scripts/Info.plist" "$APP/Contents/Info.plist"
+if [[ -n "${VERSION:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+fi
+if [[ -n "${BUILD_NUMBER:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
+fi
 swift "$ROOT/scripts/MakeIcon.swift" "$ROOT/.build/AppIcon.iconset"
 iconutil -c icns "$ROOT/.build/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 chmod +x "$APP/Contents/MacOS/OnTime"

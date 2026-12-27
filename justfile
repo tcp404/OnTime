@@ -1,5 +1,5 @@
 # OnTime — Mac 菜单栏倒计时
-# 命令面与 OneImage 保持一致：build / test / start / stop / restart / dev / clean / rebuild / package / notarize / release / inspect / preview
+# 命令面与 OneImage 保持一致：build / test / check / start / stop / restart / dev / clean / rebuild / package / notarize / release / inspect / preview
 set shell := ["/bin/zsh", "-euo", "pipefail", "-c"]
 
 ROOT := justfile_directory()
@@ -20,6 +20,9 @@ build: stop
 # 测试倒计时核心逻辑
 test:
     swift test --disable-sandbox --package-path "{{ ROOT }}"
+
+# 运行测试并构建应用（CI 与提交前使用）
+check: test build
 
 # 启动已构建的应用（首次使用先 just build）
 start:
