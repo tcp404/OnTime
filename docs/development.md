@@ -2,7 +2,7 @@
 
 ## 基本约定
 
-- 使用 Swift 5.9、macOS 13+；应用是原生菜单栏 AppKit 应用，界面使用 SwiftUI。
+- 使用 Xcode 26+（含 macOS 26 SDK）构建；应用最低运行 macOS 13。应用是原生菜单栏 AppKit 应用，界面使用 SwiftUI。
 - 本地操作统一通过 `justfile`；构建、图标、签名与版本注入规则集中在 `scripts/`，不要在 CI 或文档里另写一套。
 - 面向维护者的文档使用简体中文；`README.md` 面向用户。
 

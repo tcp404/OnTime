@@ -613,6 +613,8 @@ struct SmartFrequencyInfo: View {
     private var pendingClose = State<DispatchWorkItem?>(initialValue: nil)
     @FocusState private var focused: Bool
 
+    init() {}
+
     var body: some View {
         Button {
             pinned.wrappedValue.toggle()
@@ -675,6 +677,16 @@ struct DeadlinePicker: View {
     private var datePresented = State<Bool>(initialValue: false)
     private var timePresented = State<Bool>(initialValue: false)
 
+    init(selection: Binding<Date>, compact: Bool = false, repeatsDaily: Bool = false,
+         dailySchedule: DailyCountdownSchedule? = nil,
+         onDailyTimeChange: ((Int, Int) -> Void)? = nil) {
+        self._selection = selection
+        self.compact = compact
+        self.repeatsDaily = repeatsDaily
+        self.dailySchedule = dailySchedule
+        self.onDailyTimeChange = onDailyTimeChange
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             if repeatsDaily {
@@ -729,6 +741,11 @@ struct FutureCalendarView: View {
     private var displayedMonth: Date { DeadlineDateEditing.monthStart(month.wrappedValue) }
     private var canGoBack: Bool { displayedMonth > DeadlineDateEditing.monthStart(Date()) }
     private var cells: [Date?] { DeadlineDateEditing.monthCells(displayedMonth) }
+
+    init(selection: Binding<Date>, onDismiss: @escaping () -> Void) {
+        self._selection = selection
+        self.onDismiss = onDismiss
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -838,6 +855,15 @@ struct DeadlineTimePopover: View {
     private var error = State<String?>(initialValue: nil)
     @FocusState private var focusedField: TimeField?
     private enum TimeField { case hour, minute }
+
+    init(selection: Binding<Date>, onDismiss: @escaping () -> Void,
+         dailySchedule: DailyCountdownSchedule? = nil,
+         onDailyTimeChange: ((Int, Int) -> Void)? = nil) {
+        self._selection = selection
+        self.onDismiss = onDismiss
+        self.dailySchedule = dailySchedule
+        self.onDailyTimeChange = onDailyTimeChange
+    }
 
     var body: some View {
         VStack(spacing: 0) {

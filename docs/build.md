@@ -50,7 +50,7 @@
 
 ## CI 与发版
 
-- `ci.yml`：PR 与 main 推送在 `macos-15`（Apple Silicon）runner 上安装 `just@1.59.0`，执行 `just check` 与 `just inspect`。
+- `ci.yml`：PR 与 main 推送在 `macos-26`（Apple Silicon，默认 Xcode 26.6）runner 上安装 `just@1.59.0`，执行 `just check` 与 `just inspect`。
 - `release-please.yml`：根据 main 上的 Conventional Commits 生成发布 PR 和 `CHANGELOG.md`；创建 release 后调用 `release.yml`。
 - `release.yml`：检出标签 → 执行 `just check` 与 `just package`（注入版本）→ 上传 `dist/OnTime-macOS-arm64.zip` → 生成 `SHA256SUMS` → 上传到 GitHub Release 草稿。
 - 发布版本与 CHANGELOG 由 release-please 维护，不手改。
