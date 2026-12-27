@@ -32,7 +32,7 @@ OnTime 是一个常驻 macOS 菜单栏的倒计时工具：选一个截止时间
 
 ## 从源码运行
 
-需要 macOS 13+、Xcode 命令行工具（Swift 5.9+）和 [just](https://github.com/casey/just)。
+需要 macOS 13+、Xcode 26 或更高版本（含 macOS 26 SDK）和 [just](https://github.com/casey/just)。
 
 ```bash
 just test     # 运行核心测试
