@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key>
     <string>OnTime</string>
     <key>CFBundleIdentifier</key>
-    <string>com.boii.countdown</string>
+    <string>xyz.boii.ontime</string>
     <key>CFBundleVersion</key>
     <string>6</string>
     <key>CFBundleShortVersionString</key>

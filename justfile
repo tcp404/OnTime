@@ -7,7 +7,7 @@ APP_NAME := "OnTime"
 APP_BUNDLE := ROOT + "/dist/" + APP_NAME + ".app"
 ARCHIVE := ROOT + "/dist/" + APP_NAME + "-macOS-arm64.zip"
 INSTALLED_APP := "/Applications/" + APP_NAME + ".app"
-BUNDLE_ID := "com.boii.countdown"
+BUNDLE_ID := "xyz.boii.ontime"
 
 # 默认列出可用命令
 default:
