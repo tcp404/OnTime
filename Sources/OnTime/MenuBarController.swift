@@ -8,6 +8,7 @@
 import Cocoa
 import Combine
 import SwiftUI
+import OnTimeCore
 
 enum MenuBarAppearance {
     static func textColor(for urgency: CountdownUrgency) -> NSColor {
@@ -57,9 +58,7 @@ final class MenuBarController: NSObject {
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
     }
 
-    #if COUNTDOWN_TESTING
     var testingStatusItem: NSStatusItem { statusItem }
-    #endif
 
     // MARK: - Setup
 

@@ -10,8 +10,8 @@ import SwiftUI
 import UserNotifications
 import CoreServices
 import ServiceManagement
+import OnTimeCore
 
-#if !COUNTDOWN_TESTING
 @main
 final class OnTimeAppMain {
     static func main() {
@@ -24,7 +24,6 @@ final class OnTimeAppMain {
         }
     }
 }
-#endif
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var core: OnTimeCore!

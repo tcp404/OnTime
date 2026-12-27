@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UserNotifications
+import OnTimeCore
 
 // Native implementation of docs/design/design-wireframe.html. No web view, no UI-owned timer.
 enum CountdownDesign {

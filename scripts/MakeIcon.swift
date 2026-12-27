@@ -1,5 +1,5 @@
-// Reproducible vector icon artwork. Run `just icon` to rebuild AppIcon.png and AppIcon.icns.
-// This asset generator is intentionally excluded from the application's Swift source list.
+// Reproducible vector icon artwork, regenerated into the app bundle by scripts/build-app.sh.
+// Kept outside Sources/ so it is never compiled into the application target.
 import AppKit
 
 func paintIcon(in context: CGContext, size: Int) {
@@ -70,10 +70,8 @@ func png(size: Int) throws -> Data {
 }
 
 let arguments = CommandLine.arguments
-precondition(arguments.count == 3, "Usage: GenerateAppIcon.swift <resource-directory> <build-directory>")
-let resources = URL(fileURLWithPath: arguments[1], isDirectory: true)
-let build = URL(fileURLWithPath: arguments[2], isDirectory: true)
-let iconset = build.appendingPathComponent("AppIcon.iconset", isDirectory: true)
+precondition(arguments.count == 2, "Usage: MakeIcon.swift <icon-set-directory>")
+let iconset = URL(fileURLWithPath: arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 let variants: [(String, Int)] = [
     ("icon_16x16.png", 16), ("icon_16x16@2x.png", 32),
@@ -85,5 +83,4 @@ let variants: [(String, Int)] = [
 for (name, size) in variants {
     try png(size: size).write(to: iconset.appendingPathComponent(name))
 }
-try png(size: 1024).write(to: resources.appendingPathComponent("AppIcon.png"))
-print("Generated 16–1024px app icon representations and AppIcon.png")
+print("Generated 16–1024px app icon representations")

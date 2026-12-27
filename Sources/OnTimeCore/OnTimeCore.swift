@@ -9,24 +9,24 @@ import Foundation
 import Combine
 import UserNotifications
 
-enum CountdownState: String, Codable, Equatable {
+public enum CountdownState: String, Codable, Equatable {
     case idle
     case running
     case paused
     case finished
 }
 
-struct TimeRemaining: Equatable {
-    let totalSeconds: TimeInterval
-    let days: Int
-    let hours: Int
-    let minutes: Int
-    let seconds: Int
+public struct TimeRemaining: Equatable {
+    public let totalSeconds: TimeInterval
+    public let days: Int
+    public let hours: Int
+    public let minutes: Int
+    public let seconds: Int
 
-    var isZero: Bool { totalSeconds <= 0 }
+    public var isZero: Bool { totalSeconds <= 0 }
 
     /// Compact string for menu bar: "2d 03:14:33" or "03:14:33"
-    var compactString: String {
+    public var compactString: String {
         if days > 0 {
             return String(format: "%dd %02d:%02d:%02d", days, hours, minutes, seconds)
         }
@@ -34,7 +34,7 @@ struct TimeRemaining: Equatable {
     }
 
     /// Human-readable description for notifications
-    var descriptiveString: String {
+    public var descriptiveString: String {
         if days > 0 {
             return "\(days)天 \(hours)小时 \(minutes)分 \(seconds)秒"
         }
@@ -47,7 +47,7 @@ struct TimeRemaining: Equatable {
         return "\(seconds)秒"
     }
 
-    static func from(_ interval: TimeInterval) -> TimeRemaining {
+    public static func from(_ interval: TimeInterval) -> TimeRemaining {
         let clamped = max(0, interval)
         // A positive fractional second must not look like the deadline has finished.
         let total = Int(ceil(clamped))
@@ -60,20 +60,20 @@ struct TimeRemaining: Equatable {
 }
 
 /// Visual urgency is independent of notification preferences and only applies while running.
-enum CountdownUrgency: Equatable {
+public enum CountdownUrgency: Equatable {
     case normal, warning, critical
 
-    static let warningThreshold: TimeInterval = 600
-    static let criticalThreshold: TimeInterval = 60
+    public static let warningThreshold: TimeInterval = 600
+    public static let criticalThreshold: TimeInterval = 60
 
-    static func level(state: CountdownState, remaining: TimeInterval) -> CountdownUrgency {
+    public static func level(state: CountdownState, remaining: TimeInterval) -> CountdownUrgency {
         guard state == .running, remaining > 0 else { return .normal }
         if remaining <= criticalThreshold { return .critical }
         if remaining <= warningThreshold { return .warning }
         return .normal
     }
 
-    var accessibilityDescription: String {
+    public var accessibilityDescription: String {
         switch self {
         case .normal: return ""
         case .warning: return "即将到点"
@@ -83,14 +83,14 @@ enum CountdownUrgency: Equatable {
 }
 
 /// Notification frequency strategy — adaptive based on how much time is left.
-enum NotificationFrequency: String, CaseIterable, Codable {
+public enum NotificationFrequency: String, CaseIterable, Codable {
     case smart       // far → hourly, 1h → every 5min, last 10min → visual warning only
     case everyMinute
     case every5Minutes
     case every15Minutes
     case everyHour
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .smart:          return "智能自适应"
         case .everyMinute:    return "每分钟"
@@ -100,15 +100,15 @@ enum NotificationFrequency: String, CaseIterable, Codable {
         }
     }
 
-    struct SmartRule {
-        let upperBound: TimeInterval
-        let interval: TimeInterval? // nil means visual feedback without recurring notifications
-        let range: String
-        let frequency: String
-        var urgency: CountdownUrgency = .normal
+    public struct SmartRule {
+        public let upperBound: TimeInterval
+        public let interval: TimeInterval? // nil means visual feedback without recurring notifications
+        public let range: String
+        public let frequency: String
+        public var urgency: CountdownUrgency = .normal
     }
     // Both the scheduler and the i explanation use this one rule table.
-    static let smartRules: [SmartRule] = [
+    public static let smartRules: [SmartRule] = [
         SmartRule(upperBound: .infinity, interval: 3600, range: "超过 1 小时", frequency: "每小时"),
         SmartRule(upperBound: 3600, interval: 300, range: "10 分钟 < 剩余 ≤ 1 小时", frequency: "每 5 分钟"),
         SmartRule(upperBound: CountdownUrgency.warningThreshold, interval: nil,
@@ -116,7 +116,7 @@ enum NotificationFrequency: String, CaseIterable, Codable {
         SmartRule(upperBound: CountdownUrgency.criticalThreshold, interval: nil,
                   range: "最后 60 秒", frequency: "菜单栏红色预警", urgency: .critical)
     ]
-    func interval(for remaining: TimeInterval) -> TimeInterval? {
+    public func interval(for remaining: TimeInterval) -> TimeInterval? {
         switch self {
         case .smart: return Self.smartRules.reversed().first { remaining <= $0.upperBound }!.interval
         case .everyMinute: return 60
@@ -125,31 +125,31 @@ enum NotificationFrequency: String, CaseIterable, Codable {
         case .everyHour: return 3600
         }
     }
-    var summary: String {
+    public var summary: String {
         self == .smart ? "最后 10 分钟仅用菜单栏颜色预警" : "\(displayName)提醒一次"
     }
 }
 
 /// Wall-clock time, not a 24-hour duration. Keep the intended time across daylight-saving changes.
-struct DailyCountdownSchedule: Codable, Equatable {
-    let hour: Int
-    let minute: Int
-    let second: Int
+public struct DailyCountdownSchedule: Codable, Equatable {
+    public let hour: Int
+    public let minute: Int
+    public let second: Int
 
-    init(date: Date, calendar: Calendar) {
+    public init(date: Date, calendar: Calendar) {
         hour = calendar.component(.hour, from: date)
         minute = calendar.component(.minute, from: date)
         second = calendar.component(.second, from: date)
     }
 
-    init(hour: Int, minute: Int, second: Int = 0) {
+    public init(hour: Int, minute: Int, second: Int = 0) {
         self.hour = hour; self.minute = minute; self.second = second
     }
 
-    var isValid: Bool { (0..<24).contains(hour) && (0..<60).contains(minute) && (0..<60).contains(second) }
-    var timeDescription: String { String(format: "%02d:%02d", hour, minute) }
+    public var isValid: Bool { (0..<24).contains(hour) && (0..<60).contains(minute) && (0..<60).contains(second) }
+    public var timeDescription: String { String(format: "%02d:%02d", hour, minute) }
 
-    func nextDate(after date: Date, calendar: Calendar, completedDate: Date? = nil) -> Date? {
+    public func nextDate(after date: Date, calendar: Calendar, completedDate: Date? = nil) -> Date? {
         guard isValid else { return nil }
         var reference = date
         if let completedDate,
@@ -176,27 +176,26 @@ struct SavedCountdownTask: Codable {
     var lastCompletedDailyDate: Date? = nil
 }
 
-final class OnTimeCore: ObservableObject {
+public final class OnTimeCore: ObservableObject {
 
     // MARK: - Published state
 
-    @Published private(set) var state: CountdownState = .idle
-    @Published private(set) var targetDate: Date = Date().addingTimeInterval(3600) // default: 1 hour from now
-    @Published private(set) var taskID: UUID?
-    @Published private(set) var dailySchedule: DailyCountdownSchedule?
-    var repeatsDaily: Bool { dailySchedule != nil }
-    @Published private(set) var persistenceError: String?
-    @Published var frequency: NotificationFrequency = .smart
-    @Published private(set) var timeRemaining: TimeRemaining = TimeRemaining.from(3600)
-    @Published var progressNotificationsEnabled = true
-    @Published var completionNotificationEnabled = true
-    @Published var notificationSoundEnabled = true
-    @Published private(set) var notificationAuthorization: UNAuthorizationStatus = .notDetermined
-    @Published private(set) var notificationError: String?
+    @Published public private(set) var state: CountdownState = .idle
+    @Published public private(set) var targetDate: Date = Date().addingTimeInterval(3600) // default: 1 hour from now
+    @Published public private(set) var taskID: UUID?
+    @Published public private(set) var dailySchedule: DailyCountdownSchedule?
+    public var repeatsDaily: Bool { dailySchedule != nil }
+    @Published public private(set) var persistenceError: String?
+    @Published public var frequency: NotificationFrequency = .smart
+    @Published public private(set) var timeRemaining: TimeRemaining = TimeRemaining.from(3600)
+    @Published public var progressNotificationsEnabled = true
+    @Published public var completionNotificationEnabled = true
+    @Published public var notificationSoundEnabled = true
+    @Published public private(set) var notificationAuthorization: UNAuthorizationStatus = .notDetermined
+    @Published public private(set) var notificationError: String?
 
     // MARK: - Private
 
-    #if COUNTDOWN_TESTING
     // Lets regression checks observe requests without delivering any real system notifications.
     var testingNotificationRequest: ((UNNotificationRequest) -> Void)?
     func testingTick() { updateTimeRemaining() }
@@ -204,7 +203,6 @@ final class OnTimeCore: ObservableObject {
         notificationAuthorization = status
         deliverPendingCompletionNotification()
     }
-    #endif
 
     private var tickTimer: Cancellable?
     private var lastNotificationBucket: Int?
@@ -219,7 +217,7 @@ final class OnTimeCore: ObservableObject {
     static let taskStorageKey = "countdown.currentTask.v1"
 
     // Tests can supply isolated preferences, a clock and nil notifications without touching a live countdown.
-    init(defaults: UserDefaults = .standard, notificationCenter: UNUserNotificationCenter? = .current(),
+    public init(defaults: UserDefaults = .standard, notificationCenter: UNUserNotificationCenter? = .current(),
          now: @escaping () -> Date = Date.init, calendar: @escaping () -> Calendar = { Calendar.autoupdatingCurrent }) {
         self.notificationCenter = notificationCenter
         self.defaults = defaults
@@ -264,7 +262,7 @@ final class OnTimeCore: ObservableObject {
 
     // MARK: - Public API
 
-    func start() {
+    public func start() {
         guard state != .running else { return }
         if let schedule = dailySchedule {
             guard let next = schedule.nextDate(after: now(), calendar: currentCalendar(),
@@ -285,7 +283,7 @@ final class OnTimeCore: ObservableObject {
         }
     }
 
-    func stop() {
+    public func stop() {
         state = .idle
         completionNotificationPending = false
         tickTimer?.cancel()
@@ -297,14 +295,14 @@ final class OnTimeCore: ObservableObject {
 
     /// Shut down runtime machinery without cancelling a saved running task.
     /// Normal exit and `just stop` (SIGTERM) are intentionally different from the Stop button.
-    func prepareForTermination() {
+    public func prepareForTermination() {
         if state == .running { updateTimeRemaining() }
         if hasTaskCheckpoint { persistTask() }
         tickTimer?.cancel()
         tickTimer = nil
     }
 
-    func setTarget(date: Date) {
+    public func setTarget(date: Date) {
         guard date.timeIntervalSinceReferenceDate.isFinite,
               abs(date.timeIntervalSince(now())) < Double(Int.max / 2) else { return }
         if repeatsDaily {
@@ -329,7 +327,7 @@ final class OnTimeCore: ObservableObject {
         persistTask()
     }
 
-    func setRepeatsDaily(_ enabled: Bool) {
+    public func setRepeatsDaily(_ enabled: Bool) {
         guard enabled != repeatsDaily else { return }
         if enabled {
             let schedule = DailyCountdownSchedule(date: targetDate, calendar: currentCalendar())
@@ -349,7 +347,7 @@ final class OnTimeCore: ObservableObject {
         persistTask()
     }
 
-    func setDailyTime(hour: Int, minute: Int) {
+    public func setDailyTime(hour: Int, minute: Int) {
         guard repeatsDaily else { return }
         let schedule = DailyCountdownSchedule(hour: hour, minute: minute)
         guard schedule != dailySchedule else { return }
@@ -485,7 +483,7 @@ final class OnTimeCore: ObservableObject {
 
     // MARK: - Notification scheduling
 
-    func requestNotificationPermission() {
+    public func requestNotificationPermission() {
         notificationCenter?.requestAuthorization(options: [.alert, .sound]) { [weak self] _, error in
             DispatchQueue.main.async {
                 self?.notificationError = error?.localizedDescription
@@ -494,7 +492,7 @@ final class OnTimeCore: ObservableObject {
         }
     }
 
-    func refreshNotificationAuthorization() {
+    public func refreshNotificationAuthorization() {
         notificationCenter?.getNotificationSettings { [weak self] settings in
             let status = settings.authorizationStatus
             DispatchQueue.main.async {
@@ -504,15 +502,13 @@ final class OnTimeCore: ObservableObject {
         }
     }
 
-    func sendTestNotification() {
+    public func sendTestNotification() {
         let content = UNMutableNotificationContent()
         content.title = "OnTime · 测试提醒"
         content.body = "这是一条测试通知，不会启动或修改当前倒计时。"
         content.sound = notificationSoundEnabled ? .default : nil
         let request = UNNotificationRequest(identifier: "countdown-test", content: content, trigger: nil)
-        #if COUNTDOWN_TESTING
         testingNotificationRequest?(request)
-        #endif
         notificationCenter?.add(request) { [weak self] error in
             DispatchQueue.main.async {
                 self?.notificationError = error?.localizedDescription
@@ -567,9 +563,7 @@ final class OnTimeCore: ObservableObject {
             trigger: trigger
         )
 
-        #if COUNTDOWN_TESTING
         testingNotificationRequest?(request)
-        #endif
         notificationCenter?.add(request) { [weak self] error in
             if let error {
                 DispatchQueue.main.async { self?.notificationError = error.localizedDescription }
@@ -579,9 +573,7 @@ final class OnTimeCore: ObservableObject {
 
     private func queueFinalNotification() {
         var canDeliver = notificationCenter != nil
-        #if COUNTDOWN_TESTING
         canDeliver = canDeliver || testingNotificationRequest != nil
-        #endif
         completionNotificationPending = completionNotificationEnabled && canDeliver
         persistTask()
         deliverPendingCompletionNotification()
@@ -617,9 +609,7 @@ final class OnTimeCore: ObservableObject {
             trigger: trigger
         )
 
-        #if COUNTDOWN_TESTING
         testingNotificationRequest?(request)
-        #endif
         notificationCenter?.add(request) { [weak self] error in
             if let error {
                 DispatchQueue.main.async { self?.notificationError = error.localizedDescription }
